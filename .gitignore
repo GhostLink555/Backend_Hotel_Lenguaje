@@ -7,4 +7,5 @@ uploads/
 dist/
 coverage/
 .DS_Store
+.~lock.*
 

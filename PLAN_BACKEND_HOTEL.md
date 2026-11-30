@@ -314,18 +314,18 @@ module.exports = app;
 
 ---
 
-### Fase 0 — Base Transversal, Seguridad y Utilidades
-- [ ] **0.0** Limpiar carpetas vacías heredadas en `src/` (`controllers/`, `middleware/`, `models/`, `routes/`, `services/`) para dejar solo la estructura modular (`config/`, `middlewares/`, `utils/`, `modules/`).
-- [ ] **0.1** Agregar `JWT_SECRET`, `JWT_EXPIRES_IN` y `CORS_ORIGIN` a `.env` y `.env.example`.
-- [ ] **0.2** Crear `src/utils/AppError.js`, `src/utils/asyncHandler.js` y `src/utils/apiResponse.js`.
-- [ ] **0.3** Crear `src/utils/folio.js` con `calcularSaldo(prisma, reservationId)` usando `prisma.account_charges.aggregate` y `prisma.payments.aggregate` filtrando `status = 'APPLIED'`.
-- [ ] **0.4** Crear `src/middlewares/validate.js` con `try/catch` explícito → `next(err)`.
-- [ ] **0.5** Crear `src/middlewares/errorHandler.js` manejando: `AppError`, `ZodError` (422), Prisma `P2002` (409), `P2025` (404), pg `23505` (409) y `500`.
-- [ ] **0.6** Crear `src/middlewares/rateLimiter.js` exportando:
+### ✅ Fase 0 — Base Transversal, Seguridad y Utilidades (Completada)
+- [x] **0.0** Limpiar carpetas vacías heredadas en `src/` (`controllers/`, `middleware/`, `models/`, `routes/`, `services/`) para dejar solo la estructura modular (`config/`, `middlewares/`, `utils/`, `modules/`).
+- [x] **0.1** Agregar `JWT_SECRET`, `JWT_EXPIRES_IN` y `CORS_ORIGIN` a `.env` y `.env.example`.
+- [x] **0.2** Crear `src/utils/AppError.js`, `src/utils/asyncHandler.js` y `src/utils/apiResponse.js`.
+- [x] **0.3** Crear `src/utils/folio.js` con `calcularSaldo(prisma, reservationId)` usando `prisma.account_charges.aggregate` y `prisma.payments.aggregate` filtrando `status = 'APPLIED'`.
+- [x] **0.4** Crear `src/middlewares/validate.js` con `try/catch` explícito → `next(err)`.
+- [x] **0.5** Crear `src/middlewares/errorHandler.js` manejando: `AppError`, `ZodError` (422), Prisma `P2002` (409), `P2025` (404), pg `23505` (409) y `500`.
+- [x] **0.6** Crear `src/middlewares/rateLimiter.js` exportando:
   - `globalLimiter`: 300 req / 15 min para `/api/`.
   - `authLimiter`: 10 req / 15 min para `/api/v1/auth/login`.
   - `guestLimiter`: 5 req / hora para `/api/v1/guests/register`.
-- [ ] **0.7** Crear `src/app.js` completo (ver Sección 5), conectar `index.js` → `src/app.js` y limpiar carpetas vacías heredadas (`src/controllers`, `src/middleware`, `src/models`, `src/routes`, `src/services`).
+- [x] **0.7** Crear `src/app.js` completo (ver Sección 5), conectar `index.js` → `src/app.js` y limpiar carpetas vacías heredadas (`src/controllers`, `src/middleware`, `src/models`, `src/routes`, `src/services`).
 
 ---
 
