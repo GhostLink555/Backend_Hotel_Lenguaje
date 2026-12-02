@@ -245,7 +245,7 @@ module.exports = app;
 ### Habitaciones — Estados y transiciones
 
 ```
-rooms.occupation_status:
+rooms.occupancy_status:
   FREE → OCCUPIED    (al hacer check-in)
   OCCUPIED → FREE    (al hacer check-out + limpieza completada)
   FREE → MAINTENANCE (al abrir ticket de mantenimiento)
@@ -257,7 +257,7 @@ rooms.housekeeping_status:
   (Solo GERENTE/RECEPCIONISTA puede marcar INSPECTED)
 ```
 
-**Regla clave**: Una habitación solo se puede reservar si `occupation_status = 'FREE'`
+**Regla clave**: Una habitación solo se puede reservar si `occupancy_status = 'FREE'`
 y `housekeeping_status = 'INSPECTED'`.
 
 ### Reservaciones — Ciclo de vida
@@ -335,7 +335,7 @@ exports.createReservation = async (data, currentUser) => {
   // 1. Verificar disponibilidad
   const room = await repo.findRoomById(data.room_id);
   if (!room) throw new AppError('Habitación no encontrada', 404, 'ROOM_NOT_FOUND');
-  if (room.occupation_status !== 'FREE' || room.housekeeping_status !== 'INSPECTED')
+  if (room.occupancy_status !== 'FREE' || room.housekeeping_status !== 'INSPECTED')
     throw new AppError('Habitación no disponible', 409, 'ROOM_NOT_AVAILABLE');
 
   // 2. Congelar precio

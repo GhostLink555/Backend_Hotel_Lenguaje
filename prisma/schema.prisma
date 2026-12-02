@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -18,6 +19,9 @@ model account_charges {
   updated_at     DateTime           @default(now()) @db.Timestamptz(6)
   users          users?             @relation(fields: [registered_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reservations   reservations       @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([module_origin, created_at], map: "idx_account_charges_origin_created")
+  @@index([reservation_id], map: "idx_account_charges_reservation")
 }
 
 model clients {
@@ -31,6 +35,8 @@ model clients {
   preferences     String?
   created_at      DateTime           @default(now()) @db.Timestamptz(6)
   updated_at      DateTime           @default(now()) @db.Timestamptz(6)
+  user_id         Int?               @unique(map: "clients_user_id_unique", where: raw("(user_id IS NOT NULL)"))
+  users           users?             @relation(fields: [user_id], references: [id], onUpdate: NoAction)
   reservations    reservations[]
 }
 
@@ -64,6 +70,8 @@ model operational_tasks {
   users_operational_tasks_reported_byTousers       users?           @relation("operational_tasks_reported_byTousers", fields: [reported_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reservations                                     reservations?    @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   rooms                                            rooms?           @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([module_type, status, room_id], map: "idx_operational_tasks_module_status_room")
 }
 
 /// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
@@ -79,6 +87,8 @@ model payments {
   updated_at     DateTime            @default(now()) @db.Timestamptz(6)
   users          users?              @relation(fields: [registered_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reservations   reservations        @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([reservation_id, status], map: "idx_payments_reservation_status")
 }
 
 /// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
@@ -99,6 +109,7 @@ model reservations {
   invoice_uuid         String?                 @db.VarChar(120)
   created_at           DateTime                @default(now()) @db.Timestamptz(6)
   updated_at           DateTime                @default(now()) @db.Timestamptz(6)
+  expires_at           DateTime?               @db.Timestamptz(6)
   account_charges      account_charges[]
   operational_tasks    operational_tasks[]
   payments             payments[]
@@ -106,6 +117,9 @@ model reservations {
   clients              clients                 @relation(fields: [client_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   rooms                rooms                   @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   room_service_orders  room_service_orders[]
+
+  @@index([status, expires_at], map: "idx_reservations_pending_expires", where: raw("(status = 'PENDING'::reservation_status_enum)"))
+  @@index([room_id, status, scheduled_checkin, scheduled_checkout], map: "idx_reservations_room_status_dates")
 }
 
 model roles {
@@ -177,6 +191,7 @@ model users {
   created_at                                                   DateTime              @default(now()) @db.Timestamptz(6)
   updated_at                                                   DateTime              @default(now()) @db.Timestamptz(6)
   account_charges                                              account_charges[]
+  clients                                                      clients?
   operational_tasks_operational_tasks_assigned_staff_idTousers operational_tasks[]   @relation("operational_tasks_assigned_staff_idTousers")
   operational_tasks_operational_tasks_reported_byTousers       operational_tasks[]   @relation("operational_tasks_reported_byTousers")
   payments                                                     payments[]
@@ -242,6 +257,7 @@ enum room_service_status_enum {
   PREPARING
   ON_THE_WAY
   DELIVERED
+  CANCELLED
 }
 
 enum room_status_enum {

@@ -90,7 +90,7 @@ src/
 | `users.status` | `ACTIVE` · `INACTIVE` · `SUSPENDED` |
 | `users.shift` | `MORNING` · `AFTERNOON` · `NIGHT` |
 | `clients.document_type` | `CI` · `PASSPORT` |
-| `room_service_orders.status` | `SENT_TO_KITCHEN` · `PREPARING` · `ON_THE_WAY` · `DELIVERED` |
+| `room_service_orders.status` | `SENT_TO_KITCHEN` · `PREPARING` · `ON_THE_WAY` · `DELIVERED` · `CANCELLED` |
 | `operational_tasks.module_type` | `HOUSEKEEPING` · `MAINTENANCE` · `GUEST_REQUEST` |
 | `operational_tasks.status` | `PENDING` · `IN_PROGRESS` · `COMPLETED` · `INSPECTED` · `RESOLVED` · `CLOSED` |
 | `operational_tasks.priority` | `URGENT` · `HIGH` · `MEDIUM` · `LOW` · `PREVENTIVE` |
@@ -106,11 +106,14 @@ occupancy_status:
   FREE       → OCCUPIED    (check-in confirmado)
   FREE       → MAINTENANCE (ticket URGENT/HIGH — solo si FREE)
   OCCUPIED   → FREE        (check-out)
-  RESERVED   → OCCUPIED    (check-in de reserva confirmada)
   MAINTENANCE→ FREE        (cierre de ticket de mantenimiento)
 
-  ⚠️ No bloquear habitaciones RESERVED u OCCUPIED al abrir ticket de mantenimiento.
+  ⚠️ No bloquear habitaciones OCCUPIED al abrir ticket de mantenimiento.
      Solo registrar el ticket; el bloqueo aplica cuando esté FREE.
+
+  ℹ️ El enum incluye RESERVED pero la implementación actual NO lo utiliza: la
+     disponibilidad se controla por solapamiento de reservas activas y el
+     check-in solo se permite cuando la habitación está físicamente FREE.
 
 housekeeping_status:
   DIRTY → IN_PROGRESS → CLEAN → INSPECTED
@@ -166,10 +169,9 @@ CONFIRMED  → CANCELLED   (cancelación)
 ```
 SENT_TO_KITCHEN → PREPARING → ON_THE_WAY → DELIVERED
 ```
-- Al crear pedido: validar reserva `CHECKED_IN` + `account_status = OPEN`, verificar stock,
-  descontar stock y congelar `unit_price` en `room_service_items` dentro de `prisma.$transaction`.
-- Al marcar `DELIVERED`: crear automáticamente `account_charges` con `module_origin = ROOM_SERVICE`.
-- Nota del schema: `room_service_status_enum` no incluye `CANCELLED`; si se requiere cancelación en el futuro, agregar `CANCELLED` al enum en Neon y devolver stock a `menu_items`.
+- Al crear pedido: validar reserva `CHECKED_IN` + `account_status = OPEN`, ejecutar descuento atómico condicional de stock (`UPDATE menu_items SET stock = stock - qty WHERE id = $id AND stock >= qty RETURNING ...`) y congelar `unit_price` en `room_service_items` dentro de `prisma.$transaction`.
+- Al marcar `DELIVERED`: crear automáticamente `account_charges` con `module_origin = ROOM_SERVICE` usando `Prisma.Decimal`.
+- Al marcar `CANCELLED` (desde `SENT_TO_KITCHEN`, `PREPARING` u `ON_THE_WAY`): devolver stock a `menu_items` dentro de la misma `prisma.$transaction`.
 
 ### 4.6 `folio.js` — cálculo de saldo
 
@@ -329,64 +331,70 @@ module.exports = app;
 
 ---
 
-### Fase 1 — Administración, Autenticación y RBAC
-- [ ] **1.1** Crear `src/middlewares/auth.js`: verifica JWT, valida `req.user.status === 'ACTIVE'`, adjunta `req.user = { id, email, role, status }`.
-- [ ] **1.2** Crear `src/middlewares/authorize.js`: `authorize(...roles)` compara `req.user.role` contra los roles permitidos.
-- [ ] **1.3** Crear módulo `administration`:
-  - `administration.schema.js`: schemas Zod para login, crear usuario, actualizar usuario, updatePrice, reportes.
-  - `administration.repository.js`: queries Prisma sobre `roles`, `users`, `rooms`, `payments`, `account_charges`.
-  - `administration.service.js`: lógica de negocio (hash bcrypt ≥ 12 rondas, exclusión de `password_hash` en respuestas, soft-delete `status = INACTIVE`).
-  - `administration.controller.js` + `auth.routes.js` + `administration.routes.js`.
-- [ ] **1.4** Implementar `POST /api/v1/auth/login`:
+### ✅ Fase 1 — Administración, Autenticación y RBAC (Completada)
+
+> **Nota de roles reales:** la tabla `roles` en la base de datos usa nombres en inglés:
+> `ADMIN`, `RECEPTIONIST`, `HOUSEKEEPING`, `WAITER`, `MAINTENANCE`. El mapeo semántico
+> del plan se centraliza en `src/utils/roles.js` (ej. `GERENTE → ADMIN`). Usar siempre esas
+> constantes en `authorize(...)` y validaciones; no hardcodear los nombres del plan.
+
+- [x] **1.1** Crear `src/middlewares/auth.js`: verifica JWT, valida `req.user.status === 'ACTIVE'`, adjunta `req.user = { id, email, role, status }`.
+- [x] **1.2** Crear `src/middlewares/authorize.js`: `authorize(...roles)` compara `req.user.role` contra los roles permitidos.
+- [x] **1.3** Crear módulo `administration`:
+   - `administration.schema.js`: schemas Zod para login, crear usuario, actualizar usuario, updatePrice, reportes.
+   - `administration.repository.js`: queries Prisma sobre `roles`, `users`, `rooms`, `payments`, `account_charges`.
+   - `administration.service.js`: lógica de negocio (hash bcrypt ≥ 12 rondas, exclusión de `password_hash` en respuestas, soft-delete `status = INACTIVE`).
+   - `administration.controller.js` + `auth.routes.js` + `administration.routes.js`.
+- [x] **1.4** Implementar `POST /api/v1/auth/login`:
   - Buscar usuario por `email`.
   - Rechazar si `status !== 'ACTIVE'`.
   - Comparar con `bcrypt.compare`.
   - Actualizar `last_login = now()`.
   - Firmar JWT con `{ id, email, role, status }` y `JWT_EXPIRES_IN`.
   - Rate limit estricto (`authLimiter`).
-- [ ] **1.5** Implementar CRUD de `users` (solo `GERENTE`):
+- [x] **1.5** Implementar CRUD de `users` (solo `GERENTE`):
   - `POST /api/v1/admin/users`: hashear contraseña, verificar `role_id` existente.
   - `GET /api/v1/admin/users`: listar excluyendo `password_hash`.
   - `PATCH /api/v1/admin/users/:id`: actualizar `shift` (`MORNING`·`AFTERNOON`·`NIGHT`), `role_id`, `status` (`ACTIVE`·`INACTIVE`·`SUSPENDED`).
   - `DELETE /api/v1/admin/users/:id`: soft-delete → `status = INACTIVE`.
-- [ ] **1.6** Implementar `GET /api/v1/admin/roles` y `PATCH /api/v1/admin/rooms/:id/price` (actualiza `base_price`; no afecta reservas existentes).
-- [ ] **1.7** Implementar reportes (solo `GERENTE`):
+- [x] **1.6** Implementar `GET /api/v1/admin/roles` y `PATCH /api/v1/admin/rooms/:id/price` (actualiza `base_price`; no afecta reservas existentes).
+- [x] **1.7** Implementar reportes (solo `GERENTE`):
   - `GET /api/v1/admin/reports/revenue?from=&to=`: total ingresos en rango.
   - `GET /api/v1/admin/reports/revenue/by-department`: agrupar `account_charges` por `module_origin` (`ROOM`·`ROOM_SERVICE`·`FRONT_DESK`·`WEB`) con `Σ amount` y conteo.
 
 ---
 
-### Fase 2 — Recepción, Clientes, Reservas y Folios
-- [ ] **2.1** Crear módulo `frontdesk` (`schema`, `repository`, `service`, `controller`, `routes`).
-- [ ] **2.2** Implementar CRUD de `clients` (roles: `GERENTE`, `RECEPCIONISTA`):
+### ✅ Fase 2 — Recepción, Clientes, Reservas y Folios (Completada)
+- [x] **2.1** Crear módulo `frontdesk` (`schema`, `repository`, `service`, `controller`, `routes`).
+- [x] **2.2** Implementar gestión de `clients` (listar, crear y editar; roles: `GERENTE`, `RECEPCIONISTA`):
   - Validar unicidad de `email` y `document_number`.
   - `document_type`: solo `CI` o `PASSPORT`.
   - Búsqueda por nombre, email o documento.
-- [ ] **2.3** Implementar `GET /api/v1/frontdesk/rooms/available?from=&to=&capacity=`:
+- [x] **2.3** Implementar `GET /api/v1/frontdesk/rooms/available?from=&to=&capacity=`:
   - Excluir habitaciones con `occupancy_status = MAINTENANCE`.
   - Excluir habitaciones con reservas activas (`PENDING`·`CONFIRMED`·`CHECKED_IN`) que se solapen con el rango de fechas.
   - SQL de solapamiento: `scheduled_checkin < $checkout AND scheduled_checkout > $checkin`.
-- [ ] **2.4** Implementar creación/confirmación de reserva (`POST /api/v1/frontdesk/reservations`, roles: `GERENTE`, `RECEPCIONISTA`):
-  - Verificar `occupancy_status = FREE`.
-  - Verificar `housekeeping_status IN (CLEAN, INSPECTED)`.
+- [x] **2.4** Implementar creación/confirmación de reserva (`POST /api/v1/frontdesk/reservations`, roles: `GERENTE`, `RECEPCIONISTA`):
+  - Rechazar si `occupancy_status = MAINTENANCE` (el resto de estados físicos se validan en el check-in).
   - Verificar solapamiento de fechas.
+  - Crear la reserva dentro de `prisma.$transaction` para evitar condiciones de carrera.
   - Generar `reservation_code` único.
   - Congelar `nightly_rate_applied = rooms.base_price` en ese momento.
   - Generar `digital_key_code` (UUID).
   - Status inicial: `CONFIRMED`.
-- [ ] **2.5** Implementar **Check-In** (`PATCH /api/v1/frontdesk/reservations/:id/checkin`) en `prisma.$transaction`:
+- [x] **2.5** Implementar **Check-In** (`PATCH /api/v1/frontdesk/reservations/:id/checkin`) en `prisma.$transaction`:
   - Exigir `reservations.status = CONFIRMED`.
   - Validar `rooms.occupancy_status = FREE` **Y** `rooms.housekeeping_status IN (CLEAN, INSPECTED)` (mensajes de error separados).
   - Registrar `actual_checkin = now()`.
   - Cambiar `reservations.status = CHECKED_IN`.
   - Cambiar `rooms.occupancy_status = OCCUPIED`.
   - Crear `account_charges` con `module_origin = ROOM` por hospedaje.
-- [ ] **2.6** Implementar registro de pagos (`POST /api/v1/frontdesk/payments`, roles: `GERENTE`, `RECEPCIONISTA`):
+- [x] **2.6** Implementar registro de pagos (`POST /api/v1/frontdesk/payments`, roles: `GERENTE`, `RECEPCIONISTA`):
   - Validar reserva `CHECKED_IN` con `account_status = OPEN`.
   - `payment_method`: `CARD`·`CASH`·`TRANSFER`.
   - `status`: `APPLIED` por defecto.
   - Usar `folio.js` para retornar saldo actualizado.
-- [ ] **2.7** Implementar **Check-Out** (`PATCH /api/v1/frontdesk/reservations/:id/checkout`) en `prisma.$transaction`:
+- [x] **2.7** Implementar **Check-Out** (`PATCH /api/v1/frontdesk/reservations/:id/checkout`) en `prisma.$transaction`:
   - Exigir `reservations.status = CHECKED_IN`.
   - Calcular saldo con `folio.js`; rechazar si `saldo > 0` (error `409` con saldo pendiente).
   - `reservations.status = CHECKED_OUT`.
@@ -399,10 +407,10 @@ module.exports = app;
 
 ---
 
-### Fase 3 — Housekeeping (Limpieza)
-- [ ] **3.1** Crear módulo `housekeeping` (`schema`, `repository`, `service`, `controller`, `routes`).
-- [ ] **3.2** Implementar `GET /api/v1/housekeeping/rooms` filtrable por `housekeeping_status` y `floor`.
-- [ ] **3.3** Implementar máquina de estados de limpieza (`PATCH /api/v1/housekeeping/rooms/:id/status`):
+### ✅ Fase 3 — Housekeeping (Limpieza) (Completada)
+- [x] **3.1** Crear módulo `housekeeping` (`schema`, `repository`, `service`, `controller`, `routes`).
+- [x] **3.2** Implementar `GET /api/v1/housekeeping/rooms` filtrable por `housekeeping_status` y `floor`.
+- [x] **3.3** Implementar máquina de estados de limpieza (`PATCH /api/v1/housekeeping/rooms/:id/status`):
 
   | Transición | Rol autorizado |
   |---|---|
@@ -415,43 +423,43 @@ module.exports = app;
   - Validar que el rol del usuario pueda realizar esa transición.
   - Errores separados: `INVALID_TRANSITION` y `FORBIDDEN_TRANSITION`.
 
-- [ ] **3.4** Implementar CRUD de tareas `HOUSEKEEPING` en `operational_tasks`:
+- [x] **3.4** Implementar gestión de tareas `HOUSEKEEPING` en `operational_tasks`:
   - `GET /api/v1/housekeeping/tasks` (filtros: `status`, `assigned_staff_id`, `room_id`).
   - `POST /api/v1/housekeeping/tasks` (crea con `module_type = HOUSEKEEPING`, `status = PENDING`).
   - `PATCH /api/v1/housekeeping/tasks/:id/status` (avanza estado y sincroniza `rooms.housekeeping_status`).
 
 ---
 
-### Fase 4 — Mantenimiento
-- [ ] **4.1** Crear módulo `maintenance` (`schema`, `repository`, `service`, `controller`, `routes`).
-- [ ] **4.2** Implementar apertura de tickets (`POST /api/v1/maintenance/tasks`, roles: `GERENTE`, `TECNICO`, `RECEPCIONISTA`):
+### ✅ Fase 4 — Mantenimiento (Completada)
+- [x] **4.1** Crear módulo `maintenance` (`schema`, `repository`, `service`, `controller`, `routes`).
+- [x] **4.2** Implementar apertura de tickets (`POST /api/v1/maintenance/tasks`, roles: `GERENTE`, `TECNICO`, `RECEPCIONISTA`):
   - `module_type = MAINTENANCE`.
   - `priority`: `URGENT`·`HIGH`·`MEDIUM`·`LOW`·`PREVENTIVE`.
   - `checklist`: JSON array de pasos.
   - `photo_url`: ruta en `uploads/`.
   - **Solo si** `rooms.occupancy_status = FREE` → cambiar a `MAINTENANCE`.
-  - Si `occupancy_status = RESERVED` u `OCCUPIED` → solo registrar ticket, NO cambiar estado.
-- [ ] **4.3** Implementar flujo de atención (`PATCH /api/v1/maintenance/tasks/:id/status`):
+  - Si `occupancy_status = OCCUPIED` → solo registrar ticket, NO cambiar estado.
+- [x] **4.3** Implementar flujo de atención (`PATCH /api/v1/maintenance/tasks/:id/status`):
   ```
   PENDING → IN_PROGRESS → RESOLVED → CLOSED
   ```
   - Al marcar `CLOSED`: `rooms.occupancy_status = FREE`, `rooms.housekeeping_status = DIRTY` (en transacción, si la habitación estaba en `MAINTENANCE`).
-- [ ] **4.4** Implementar listado y filtrado de tickets (`GET /api/v1/maintenance/tasks?status=&priority=&room_id=`).
+- [x] **4.4** Implementar listado y filtrado de tickets (`GET /api/v1/maintenance/tasks?status=&priority=&room_id=`).
 
 ---
 
-### Fase 5 — Alimentos y Bebidas (Food & Beverage)
-- [ ] **5.1** Crear módulo `foodbeverage` (`schema`, `repository`, `service`, `controller`, `routes`).
-- [ ] **5.2** Implementar CRUD de `menu_items` (roles: `GERENTE`, `MESERO`):
+### ✅ Fase 5 — Alimentos y Bebidas (Food & Beverage) (Completada)
+- [x] **5.1** Crear módulo `foodbeverage` (`schema`, `repository`, `service`, `controller`, `routes`).
+- [x] **5.2** Implementar CRUD de `menu_items` (roles: `GERENTE`, `MESERO`):
   - Campos: `name`, `category`, `price`, `stock`.
   - `GET /api/v1/food/menu` público o con auth de huésped; filtro `stock > 0` para disponibles.
-- [ ] **5.3** Implementar `POST /api/v1/food/orders` en `prisma.$transaction` (roles: `GERENTE`, `MESERO`):
+- [x] **5.3** Implementar `POST /api/v1/food/orders` en `prisma.$transaction` (roles: `GERENTE`, `MESERO`):
   - Validar reserva `CHECKED_IN` con `account_status = OPEN`.
   - Para cada ítem: verificar `stock >= quantity`; lanzar `AppError` indicando el ítem con `INSUFFICIENT_STOCK`.
   - Descontar `stock` en `menu_items`.
   - Congelar `unit_price` en `room_service_items`.
   - Crear `room_service_orders` con `status = SENT_TO_KITCHEN`.
-- [ ] **5.4** Implementar transición de estados (`PATCH /api/v1/food/orders/:id/status`):
+- [x] **5.4** Implementar transición de estados (`PATCH /api/v1/food/orders/:id/status`):
   - Validar transición según `room_service_status_enum`:
     ```
     SENT_TO_KITCHEN → PREPARING → ON_THE_WAY → DELIVERED
@@ -460,37 +468,37 @@ module.exports = app;
 
 ---
 
-### Fase 6 — Portal de Huéspedes
-- [ ] **6.1** Crear módulo `guests` (`schema`, `repository`, `service`, `controller`, `routes`) con `guestLimiter` en registro y login.
-- [ ] **6.2** Implementar registro y login de huésped:
+### ✅ Fase 6 — Portal de Huéspedes (Completada)
+- [x] **6.1** Crear módulo `guests` (`schema`, `repository`, `service`, `controller`, `routes`) con `guestLimiter` en registro y login.
+- [x] **6.2** Implementar registro y login de huésped:
   - *Nota de schema:* `clients` actualmente no tiene `password_hash`; autenticar mediante `users` (rol `HUESPED`, vinculado por `email` a `clients`) o agregar `password_hash` a `clients` en Neon antes de implementar este punto.
   - `POST /api/v1/guests/register`: hashear contraseña, validar unicidad de `email` y `document_number`.
   - `POST /api/v1/guests/login`: misma lógica que auth de staff pero para huésped (`HUESPED`).
   - **Aislamiento estricto:** `client_id` siempre resuelto desde el JWT, nunca del body o params.
-- [ ] **6.3** Implementar `GET /api/v1/guests/me` y `PATCH /api/v1/guests/me` (solo datos propios).
-- [ ] **6.4** Implementar creación de reserva web (`POST /api/v1/guests/reservations`):
+- [x] **6.3** Implementar `GET /api/v1/guests/me` y `PATCH /api/v1/guests/me` (solo datos propios).
+- [x] **6.4** Implementar creación de reserva web (`POST /api/v1/guests/reservations`):
   - Status inicial: `PENDING`.
   - Como `room_id` y `nightly_rate_applied` son obligatorios en `reservations`, seleccionar una habitación disponible (`room_id`), congelar `nightly_rate_applied = rooms.base_price` y generar `reservation_code`.
   - Campos: `room_id`, `scheduled_checkin`, `scheduled_checkout`.
   - Recepción luego confirma (`CONFIRMED`) y genera `digital_key_code` (Fase 2.4).
-- [ ] **6.5** Implementar `GET /api/v1/guests/reservations/me` y folio propio.
-- [ ] **6.6** Implementar solicitudes de servicio extra (`POST /api/v1/guests/requests`):
+- [x] **6.5** Implementar `GET /api/v1/guests/reservations/me` y folio propio.
+- [x] **6.6** Implementar solicitudes de servicio extra (`POST /api/v1/guests/requests`):
   - Validar que la reserva pertenece al huésped autenticado.
   - Validar `reservations.status = CHECKED_IN`.
   - Crear `operational_tasks` con `module_type = GUEST_REQUEST`, `status = PENDING`.
 
 ---
 
-### Fase 7 — Verificación Final y Cierre
-- [ ] **7.1** Verificar sintaxis (`node --check src/**/*.js`) y arranque limpio (`node index.js`).
-- [ ] **7.2** Probar endpoints críticos de cada módulo:
+### ✅ Fase 7 — Verificación Final y Cierre (Completada)
+- [x] **7.1** Verificar sintaxis (`node --check src/**/*.js`) y arranque limpio (`node index.js`).
+- [x] **7.2** Probar endpoints críticos de cada módulo:
   - Validaciones Zod retornan `422` con campo `errors[]`.
   - Auth ausente retorna `401`; rol incorrecto retorna `403`.
   - Reglas de negocio violadas retornan `409` con `code` descriptivo.
   - Transacciones no dejan datos parciales en Neon si fallan.
-- [ ] **7.3** Verificar que `password_hash` no aparece en ninguna respuesta de la API.
-- [ ] **7.4** Ejecutar `npm audit --omit=dev` y resolver vulnerabilidades críticas/altas.
-- [ ] **7.5** Revisar variables de entorno: `.env.example` tiene todas las claves sin valores reales.
+- [x] **7.3** Verificar que `password_hash` no aparece en ninguna respuesta de la API.
+- [x] **7.4** Ejecutar `npm audit --omit=dev` y resolver vulnerabilidades críticas/altas.
+- [x] **7.5** Revisar variables de entorno: `.env.example` tiene todas las claves sin valores reales.
 
 ---
 

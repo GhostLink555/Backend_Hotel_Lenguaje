@@ -9,7 +9,7 @@
 ## Tablas involucradas
 - `clients` — datos de huéspedes
 - `reservations` — reservas con toda su metadata
-- `rooms` — disponibilidad (occupation_status, housekeeping_status)
+- `rooms` — disponibilidad (occupancy_status, housekeeping_status)
 - `payments` — cobros en mostrador
 
 ---
@@ -61,7 +61,7 @@ const createPaymentSchema = z.object({
 
 ### Verificación de disponibilidad
 Una habitación está disponible si:
-1. `occupation_status = 'FREE'`
+1. `occupancy_status = 'FREE'`
 2. `housekeeping_status = 'INSPECTED'`
 3. No tiene reservas en el rango de fechas solicitado (sin solapamiento)
 
@@ -89,7 +89,7 @@ exports.createReservation = async (data) => {
   // 1. Validar habitación
   const room = await repo.findRoomById(data.room_id);
   if (!room) throw new AppError('Habitación no encontrada', 404, 'ROOM_NOT_FOUND');
-  if (room.occupation_status !== 'FREE' || room.housekeeping_status !== 'INSPECTED')
+  if (room.occupancy_status !== 'FREE' || room.housekeeping_status !== 'INSPECTED')
     throw new AppError('Habitación no disponible', 409, 'ROOM_NOT_AVAILABLE');
 
   // 2. Verificar solapamiento de fechas
@@ -127,7 +127,7 @@ exports.checkIn = async (reservation_id, room_id) => {
       [reservation_id]
     );
     await db.query(
-      `UPDATE rooms SET occupation_status='OCCUPIED' WHERE id=$1`,
+      `UPDATE rooms SET occupancy_status='OCCUPIED' WHERE id=$1`,
       [room_id]
     );
     await db.query('COMMIT');
@@ -143,7 +143,7 @@ El check-out debe:
 1. Sumar todos los `account_charges` pendientes de la reserva.
 2. Crear el pago final en `payments`.
 3. Cambiar `reservation.status` a `CHECKED_OUT`.
-4. Cambiar `rooms.occupation_status` a `FREE`.
+4. Cambiar `rooms.occupancy_status` a `FREE`.
 5. Cambiar `rooms.housekeeping_status` a `DIRTY` (para que Housekeeping lo limpie).
 6. Marcar `account_charges` como `PAID`.
 
