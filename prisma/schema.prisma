@@ -1,0 +1,298 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model account_charges {
+  id             Int                @id @default(autoincrement())
+  reservation_id Int
+  registered_by  Int?
+  concept        String             @db.VarChar(200)
+  amount         Decimal            @db.Decimal(10, 2)
+  module_origin  module_origin_enum
+  created_at     DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime           @default(now()) @db.Timestamptz(6)
+  users          users?             @relation(fields: [registered_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reservations   reservations       @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([module_origin, created_at], map: "idx_account_charges_origin_created")
+  @@index([reservation_id], map: "idx_account_charges_reservation")
+}
+
+model clients {
+  id              Int                @id @default(autoincrement())
+  first_name      String             @db.VarChar(60)
+  last_name       String             @db.VarChar(60)
+  email           String             @unique @db.VarChar(40)
+  phone           String?            @db.VarChar(24)
+  document_type   document_type_enum
+  document_number String             @unique @db.VarChar(20)
+  preferences     String?
+  created_at      DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime           @default(now()) @db.Timestamptz(6)
+  user_id         Int?               @unique(map: "clients_user_id_unique", where: raw("(user_id IS NOT NULL)"))
+  users           users?             @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+  reservations    reservations[]
+}
+
+model menu_items {
+  id                 Int                  @id @default(autoincrement())
+  name               String               @db.VarChar(120)
+  category           String               @db.VarChar(30)
+  price              Decimal              @db.Decimal(10, 2)
+  stock              Int                  @default(0)
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
+  room_service_items room_service_items[]
+}
+
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model operational_tasks {
+  id                                               Int              @id @default(autoincrement())
+  module_type                                      task_module_enum
+  room_id                                          Int?
+  reservation_id                                   Int?
+  assigned_staff_id                                Int?
+  reported_by                                      Int?
+  priority                                         priority_enum    @default(MEDIUM)
+  description                                      String?
+  photo_url                                        String?          @db.VarChar(500)
+  status                                           task_status_enum @default(PENDING)
+  checklist                                        Json?
+  created_at                                       DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at                                       DateTime         @default(now()) @db.Timestamptz(6)
+  users_operational_tasks_assigned_staff_idTousers users?           @relation("operational_tasks_assigned_staff_idTousers", fields: [assigned_staff_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users_operational_tasks_reported_byTousers       users?           @relation("operational_tasks_reported_byTousers", fields: [reported_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reservations                                     reservations?    @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rooms                                            rooms?           @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([module_type, status, room_id], map: "idx_operational_tasks_module_status_room")
+}
+
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model payments {
+  id             Int                 @id @default(autoincrement())
+  reservation_id Int
+  registered_by  Int?
+  amount         Decimal             @db.Decimal(12, 2)
+  payment_method payment_method_enum
+  reference      String?             @db.VarChar(120)
+  status         payment_status_enum @default(APPLIED)
+  created_at     DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime            @default(now()) @db.Timestamptz(6)
+  users          users?              @relation(fields: [registered_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reservations   reservations        @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([reservation_id, status], map: "idx_payments_reservation_status")
+}
+
+/// This table contains exclusion constraints and requires additional setup for migrations. Visit https://pris.ly/d/exclusion-constraints for more info.
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model reservations {
+  id                   Int                     @id @default(autoincrement())
+  reservation_code     String                  @unique @db.VarChar(30)
+  client_id            Int
+  room_id              Int
+  attended_by          Int?
+  nightly_rate_applied Decimal                 @db.Decimal(10, 2)
+  scheduled_checkin    DateTime                @db.Timestamptz(6)
+  scheduled_checkout   DateTime                @db.Timestamptz(6)
+  actual_checkin       DateTime?               @db.Timestamptz(6)
+  actual_checkout      DateTime?               @db.Timestamptz(6)
+  status               reservation_status_enum @default(PENDING)
+  digital_key_code     String?                 @db.VarChar(120)
+  account_status       account_status_enum     @default(OPEN)
+  invoice_uuid         String?                 @db.VarChar(120)
+  created_at           DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime                @default(now()) @db.Timestamptz(6)
+  expires_at           DateTime?               @db.Timestamptz(6)
+  account_charges      account_charges[]
+  operational_tasks    operational_tasks[]
+  payments             payments[]
+  users                users?                  @relation(fields: [attended_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  clients              clients                 @relation(fields: [client_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rooms                rooms                   @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  room_service_orders  room_service_orders[]
+
+  @@index([status, expires_at], map: "idx_reservations_pending_expires", where: raw("(status = 'PENDING'::reservation_status_enum)"))
+  @@index([room_id, status, scheduled_checkin, scheduled_checkout], map: "idx_reservations_room_status_dates")
+}
+
+model roles {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(50)
+  description String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  users       users[]
+}
+
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model room_service_items {
+  id                  Int                 @id @default(autoincrement())
+  order_id            Int
+  menu_item_id        Int
+  quantity            Int
+  unit_price          Decimal             @db.Decimal(10, 2)
+  created_at          DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime            @default(now()) @db.Timestamptz(6)
+  menu_items          menu_items          @relation(fields: [menu_item_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  room_service_orders room_service_orders @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model room_service_orders {
+  id                 Int                      @id @default(autoincrement())
+  room_id            Int
+  waiter_id          Int
+  reservation_id     Int
+  status             room_service_status_enum @default(SENT_TO_KITCHEN)
+  created_at         DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime                 @default(now()) @db.Timestamptz(6)
+  room_service_items room_service_items[]
+  reservations       reservations             @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rooms              rooms                    @relation(fields: [room_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users              users                    @relation(fields: [waiter_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model rooms {
+  id                  Int                      @id @default(autoincrement())
+  number              String                   @unique @db.VarChar(10)
+  floor               Int                      @db.SmallInt
+  category_name       String                   @db.VarChar(60)
+  max_capacity        Int                      @db.SmallInt
+  description         String?
+  occupancy_status    room_status_enum         @default(FREE)
+  housekeeping_status housekeeping_status_enum @default(CLEAN)
+  base_price          Decimal                  @db.Decimal(10, 2)
+  created_at          DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime                 @default(now()) @db.Timestamptz(6)
+  operational_tasks   operational_tasks[]
+  reservations        reservations[]
+  room_service_orders room_service_orders[]
+}
+
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model users {
+  id                                                           Int                   @id @default(autoincrement())
+  first_name                                                   String                @db.VarChar(60)
+  last_name                                                    String                @db.VarChar(60)
+  email                                                        String                @unique @db.VarChar(40)
+  password_hash                                                String                @db.VarChar(100)
+  phone                                                        String?               @db.VarChar(24)
+  role_id                                                      Int
+  shift                                                        shift_enum?
+  status                                                       user_status_enum      @default(ACTIVE)
+  last_login                                                   DateTime?             @db.Timestamptz(6)
+  reset_token                                                  String?               @db.VarChar(100)
+  reset_token_expires                                          DateTime?             @db.Timestamptz(6)
+  created_at                                                   DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at                                                   DateTime              @default(now()) @db.Timestamptz(6)
+  account_charges                                              account_charges[]
+  clients                                                      clients?
+  operational_tasks_operational_tasks_assigned_staff_idTousers operational_tasks[]   @relation("operational_tasks_assigned_staff_idTousers")
+  operational_tasks_operational_tasks_reported_byTousers       operational_tasks[]   @relation("operational_tasks_reported_byTousers")
+  payments                                                     payments[]
+  reservations                                                 reservations[]
+  room_service_orders                                          room_service_orders[]
+  roles                                                        roles                 @relation(fields: [role_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+enum account_status_enum {
+  OPEN
+  CLOSED_PAID
+}
+
+enum document_type_enum {
+  CI
+  PASSPORT
+}
+
+enum housekeeping_status_enum {
+  DIRTY
+  IN_PROGRESS
+  CLEAN
+  INSPECTED
+}
+
+enum module_origin_enum {
+  ROOM
+  ROOM_SERVICE
+  FRONT_DESK
+  WEB
+}
+
+enum payment_method_enum {
+  CARD
+  CASH
+  TRANSFER
+}
+
+enum payment_status_enum {
+  APPLIED
+  REJECTED
+  REFUNDED
+}
+
+enum priority_enum {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+  PREVENTIVE
+}
+
+enum reservation_status_enum {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+}
+
+enum room_service_status_enum {
+  SENT_TO_KITCHEN
+  PREPARING
+  ON_THE_WAY
+  DELIVERED
+  CANCELLED
+}
+
+enum room_status_enum {
+  FREE
+  OCCUPIED
+  RESERVED
+  MAINTENANCE
+}
+
+enum shift_enum {
+  MORNING
+  AFTERNOON
+  NIGHT
+}
+
+enum task_module_enum {
+  HOUSEKEEPING
+  MAINTENANCE
+  GUEST_REQUEST
+}
+
+enum task_status_enum {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  INSPECTED
+  RESOLVED
+  CLOSED
+}
+
+enum user_status_enum {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
