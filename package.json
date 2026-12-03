@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test tests/hardening.test.js",
+    "test:e2e": "node --test tests/full-audit.e2e.test.js",
     "postinstall": "prisma skills sync || exit 0"
   },
   "keywords": [],

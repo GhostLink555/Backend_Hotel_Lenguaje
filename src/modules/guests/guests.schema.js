@@ -50,12 +50,21 @@ const updateProfileSchema = z.object({
     }),
 });
 
+const startOfTodayUTC = () => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+};
+
 const createReservationSchema = z.object({
   body: z
     .object({
       room_id: z.coerce.number().int().positive('room_id inválido'),
       scheduled_checkin: z.coerce.date({ message: 'Fecha de check-in inválida' }),
       scheduled_checkout: z.coerce.date({ message: 'Fecha de check-out inválida' }),
+    })
+    .refine((data) => data.scheduled_checkin >= startOfTodayUTC(), {
+      message: 'La fecha de check-in no puede estar en el pasado',
+      path: ['scheduled_checkin'],
     })
     .refine((data) => data.scheduled_checkin < data.scheduled_checkout, {
       message: 'La fecha de check-in debe ser anterior al check-out',

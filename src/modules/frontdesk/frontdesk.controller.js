@@ -57,6 +57,11 @@ exports.addPayment = asyncHandler(async (req, res) => {
   return created(res, result);
 });
 
+exports.refundPayment = asyncHandler(async (req, res) => {
+  const result = await service.refundPayment(req.params.id);
+  return success(res, result);
+});
+
 exports.getFolio = asyncHandler(async (req, res) => {
   const folio = await service.getFolio(req.params.id);
   return success(res, folio);

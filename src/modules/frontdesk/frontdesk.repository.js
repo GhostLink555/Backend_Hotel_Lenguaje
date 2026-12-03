@@ -131,6 +131,23 @@ exports.createAccountCharge = (data, db = prisma) =>
 exports.createPayment = (data, db = prisma) =>
   db.payments.create({ data });
 
+exports.findPaymentById = (id, db = prisma) =>
+  db.payments.findUnique({ where: { id } });
+
+exports.updatePaymentStatus = (id, status, db = prisma) =>
+  db.payments.update({
+    where: { id },
+    data: { status, updated_at: new Date() },
+  });
+
+exports.countActiveRoomServiceOrders = (reservationId, db = prisma) =>
+  db.room_service_orders.count({
+    where: {
+      reservation_id: reservationId,
+      status: { in: ['SENT_TO_KITCHEN', 'PREPARING', 'ON_THE_WAY'] },
+    },
+  });
+
 exports.createOperationalTask = (data, db = prisma) =>
   db.operational_tasks.create({ data });
 

@@ -45,8 +45,14 @@ exports.findClientByUserId = (userId, db = prisma) =>
 
 exports.createClient = (data, db = prisma) => db.clients.create({ data });
 
-exports.updateClient = (id, data) =>
-  prisma.clients.update({
+exports.updateClient = (id, data, db = prisma) =>
+  db.clients.update({
+    where: { id },
+    data: { ...data, updated_at: new Date() },
+  });
+
+exports.updateGuestUser = (id, data, db = prisma) =>
+  db.users.update({
     where: { id },
     data: { ...data, updated_at: new Date() },
   });

@@ -5,7 +5,7 @@ const prisma = require('../../config/prisma');
 const env = require('../../config/env');
 const AppError = require('../../utils/AppError');
 const ROLES = require('../../utils/roles');
-const { calcularSaldo } = require('../../utils/folio');
+const { calcularSaldoDesdeRegistros } = require('../../utils/folio');
 const {
   buildPagination,
   buildPaginationMeta,
@@ -122,10 +122,22 @@ exports.login = async ({ email, password }) => {
 
 exports.getMe = (requester) => resolveClientByUser(requester);
 
-exports.updateMe = async (requester, data) => {
-  const client = await resolveClientByUser(requester);
-  return repo.updateClient(client.id, data);
-};
+exports.updateMe = async (requester, data) =>
+  prisma.$transaction(async (tx) => {
+    const client = await resolveClientByUser(requester, tx);
+    const updatedClient = await repo.updateClient(client.id, data, tx);
+
+    const userSyncData = {};
+    if (data.first_name !== undefined) userSyncData.first_name = data.first_name;
+    if (data.last_name !== undefined) userSyncData.last_name = data.last_name;
+    if (data.phone !== undefined) userSyncData.phone = data.phone;
+
+    if (Object.keys(userSyncData).length > 0) {
+      await repo.updateGuestUser(requester.id, userSyncData, tx);
+    }
+
+    return updatedClient;
+  });
 
 exports.createReservation = async (requester, data) =>
   prisma.$transaction(async (tx) => {
@@ -192,19 +204,17 @@ exports.getMyReservations = async (requester, filters = {}) => {
     take: pag.take,
   });
 
-  const items = await Promise.all(
-    reservations.map(async (resv) => {
-      const { totalCargos, totalPagos, saldo } = await calcularSaldo(
-        prisma,
-        resv.id
-      );
-      return {
-        ...resv,
-        nightly_rate_applied: Number(resv.nightly_rate_applied),
-        folio: { totalCargos, totalPagos, saldo },
-      };
-    })
-  );
+  const items = reservations.map((resv) => {
+    const { totalCargos, totalPagos, saldo } = calcularSaldoDesdeRegistros(
+      resv.account_charges,
+      resv.payments
+    );
+    return {
+      ...resv,
+      nightly_rate_applied: Number(resv.nightly_rate_applied),
+      folio: { totalCargos, totalPagos, saldo },
+    };
+  });
 
   return { items, meta: buildPaginationMeta(total, pag) };
 };

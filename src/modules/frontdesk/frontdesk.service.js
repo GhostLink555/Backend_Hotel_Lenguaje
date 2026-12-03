@@ -23,7 +23,17 @@ const formatFolioPublic = ({ totalCargos, totalPagos, saldo }) => ({
   saldo,
 });
 
-const assertRoomReadyForBookingOrCheckin = (room) => {
+const assertRoomBookable = (room) => {
+  if (room.occupancy_status === 'MAINTENANCE') {
+    throw new AppError(
+      'La habitación está en mantenimiento',
+      409,
+      'ROOM_IN_MAINTENANCE'
+    );
+  }
+};
+
+const assertRoomReadyForCheckin = (room) => {
   if (room.occupancy_status !== 'FREE') {
     throw new AppError('La habitación no está libre', 409, 'ROOM_NOT_FREE');
   }
@@ -73,7 +83,7 @@ exports.createReservation = async (data, requester) =>
       throw new AppError('Habitación no encontrada', 404, 'ROOM_NOT_FOUND');
     }
 
-    assertRoomReadyForBookingOrCheckin(room);
+    assertRoomBookable(room);
 
     await repo.cancelExpiredPendingReservations(data.room_id, tx);
 
@@ -133,7 +143,7 @@ exports.confirmReservation = async (id, requester) =>
       );
     }
 
-    assertRoomReadyForBookingOrCheckin(reservation.rooms);
+    assertRoomBookable(reservation.rooms);
 
     await repo.cancelExpiredPendingReservations(reservation.room_id, tx);
 
@@ -207,7 +217,7 @@ exports.checkIn = async (id, requester) =>
       );
     }
 
-    assertRoomReadyForBookingOrCheckin(reservation.rooms);
+    assertRoomReadyForCheckin(reservation.rooms);
 
     const nights = Math.max(
       1,
@@ -306,11 +316,33 @@ exports.addPayment = async (data, requester) =>
       );
     }
 
+    const amountDec = new Prisma.Decimal(data.amount);
+    const { saldo, saldoDecimal } = await calcularSaldo(
+      tx,
+      data.reservation_id
+    );
+
+    if (saldoDecimal.lte(0)) {
+      throw new AppError(
+        'La reserva no tiene saldo pendiente por pagar',
+        409,
+        'ALREADY_PAID'
+      );
+    }
+
+    if (amountDec.gt(saldoDecimal)) {
+      throw new AppError(
+        `El monto del pago ($${amountDec.toFixed(2)}) supera el saldo pendiente ($${saldo})`,
+        409,
+        'OVERPAYMENT_NOT_ALLOWED'
+      );
+    }
+
     const payment = await repo.createPayment(
       {
         reservation_id: data.reservation_id,
         registered_by: requester.id,
-        amount: new Prisma.Decimal(data.amount).toFixed(2),
+        amount: amountDec.toFixed(2),
         payment_method: data.payment_method,
         reference: data.reference,
         status: 'APPLIED',
@@ -320,6 +352,41 @@ exports.addPayment = async (data, requester) =>
 
     const folio = formatFolioPublic(
       await calcularSaldo(tx, data.reservation_id)
+    );
+    return { payment, folio };
+  });
+
+exports.refundPayment = async (paymentId) =>
+  prisma.$transaction(async (tx) => {
+    const existing = await repo.findPaymentById(paymentId, tx);
+    if (!existing) {
+      throw new AppError('Pago no encontrado', 404, 'PAYMENT_NOT_FOUND');
+    }
+
+    await repo.lockReservationForUpdate(existing.reservation_id, tx);
+    const reservation = await repo.findReservationById(
+      existing.reservation_id,
+      tx
+    );
+    if (!reservation || reservation.account_status !== 'OPEN') {
+      throw new AppError(
+        'Solo se pueden reembolsar pagos de reservas con cuenta abierta',
+        409,
+        'RESERVATION_ACCOUNT_CLOSED'
+      );
+    }
+
+    if (existing.status !== 'APPLIED') {
+      throw new AppError(
+        'Solo se pueden reembolsar pagos en estado APPLIED',
+        409,
+        'INVALID_PAYMENT_STATUS'
+      );
+    }
+
+    const payment = await repo.updatePaymentStatus(paymentId, 'REFUNDED', tx);
+    const folio = formatFolioPublic(
+      await calcularSaldo(tx, existing.reservation_id)
     );
     return { payment, folio };
   });
@@ -357,6 +424,15 @@ exports.checkOut = async (id, requester) =>
         'Solo se puede hacer check-out a reservas CHECKED_IN',
         409,
         'INVALID_RESERVATION_STATUS'
+      );
+    }
+
+    const activeOrders = await repo.countActiveRoomServiceOrders(id, tx);
+    if (activeOrders > 0) {
+      throw new AppError(
+        'No se puede hacer check-out mientras existan pedidos de room service en curso',
+        409,
+        'ACTIVE_ROOM_SERVICE_ORDERS'
       );
     }
 

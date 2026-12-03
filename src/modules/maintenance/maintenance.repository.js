@@ -47,8 +47,8 @@ exports.findTaskById = (id, db = prisma) =>
 exports.findRoomById = (id, db = prisma) =>
   db.rooms.findUnique({ where: { id } });
 
-exports.findUserById = (id) =>
-  prisma.users.findUnique({
+exports.findUserById = (id, db = prisma) =>
+  db.users.findUnique({
     where: { id },
     select: { id: true, status: true },
   });
@@ -70,5 +70,15 @@ exports.updateRoom = (id, data, db = prisma) =>
   db.rooms.update({
     where: { id },
     data: { ...data, updated_at: new Date() },
+  });
+
+exports.countOtherOpenMaintenanceTasks = (roomId, excludeTaskId, db = prisma) =>
+  db.operational_tasks.count({
+    where: {
+      module_type: 'MAINTENANCE',
+      room_id: roomId,
+      status: { not: 'CLOSED' },
+      id: { not: excludeTaskId },
+    },
   });
 

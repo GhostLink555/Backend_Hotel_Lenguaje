@@ -36,6 +36,7 @@ router.get('/reservations/:id/folio', validate(idParamSchema), controller.getFol
 // Cargos y pagos
 router.post('/charges', validate(createChargeSchema), controller.addCharge);
 router.post('/payments', validate(createPaymentSchema), controller.addPayment);
+router.patch('/payments/:id/refund', validate(idParamSchema), controller.refundPayment);
 
 module.exports = router;
 

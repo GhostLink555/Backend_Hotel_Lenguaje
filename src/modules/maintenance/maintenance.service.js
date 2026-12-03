@@ -35,7 +35,7 @@ exports.createTask = async (data, requester) =>
     }
 
     if (data.assigned_staff_id !== undefined) {
-      const staff = await repo.findUserById(data.assigned_staff_id);
+      const staff = await repo.findUserById(data.assigned_staff_id, tx);
       if (!staff) {
         throw new AppError('Técnico asignado no encontrado', 404, 'STAFF_NOT_FOUND');
       }
@@ -81,7 +81,7 @@ exports.updateTaskStatus = async (id, { status, checklist, assigned_staff_id }) 
     }
 
     if (assigned_staff_id !== undefined) {
-      const staff = await repo.findUserById(assigned_staff_id);
+      const staff = await repo.findUserById(assigned_staff_id, tx);
       if (!staff) {
         throw new AppError('Técnico asignado no encontrado', 404, 'STAFF_NOT_FOUND');
       }
@@ -97,15 +97,26 @@ exports.updateTaskStatus = async (id, { status, checklist, assigned_staff_id }) 
       tx
     );
 
-    if (status === 'CLOSED' && task.room_id && task.rooms?.occupancy_status === 'MAINTENANCE') {
-      await repo.updateRoom(
+    if (
+      status === 'CLOSED' &&
+      task.room_id &&
+      task.rooms?.occupancy_status === 'MAINTENANCE'
+    ) {
+      const otherOpen = await repo.countOtherOpenMaintenanceTasks(
         task.room_id,
-        {
-          occupancy_status: 'FREE',
-          housekeeping_status: 'DIRTY',
-        },
+        id,
         tx
       );
+      if (otherOpen === 0) {
+        await repo.updateRoom(
+          task.room_id,
+          {
+            occupancy_status: 'FREE',
+            housekeeping_status: 'DIRTY',
+          },
+          tx
+        );
+      }
     }
 
     return updatedTask;
