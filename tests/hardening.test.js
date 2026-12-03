@@ -8,8 +8,8 @@ const { z } = require('zod');
 const env = require('../src/config/env');
 const prisma = require('../src/config/prisma');
 const app = require('../src/app');
-const validate = require('../src/middlewares/validate');
-const errorHandler = require('../src/middlewares/errorHandler');
+const validate = require('../src/middleware/validate');
+const errorHandler = require('../src/middleware/errorHandler');
 const { calcularSaldo } = require('../src/utils/folio');
 const ROLES = require('../src/utils/roles');
 

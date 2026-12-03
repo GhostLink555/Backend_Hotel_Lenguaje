@@ -26,33 +26,22 @@ Guía oficial de arquitectura, reglas de negocio y plan de trabajo por fases par
 
 ## 2. Arquitectura y Estructura de Carpetas
 
-**Única estructura válida** (módulos, no capas planas):
+**Estructura oficial por capas:**
 
 ```text
-index.js                          # Entry point: arranca servidor, verifica BD
+server.js                         # Entry point: arranca servidor, verifica BD y graceful shutdown
 src/
-├── app.js                        # Express + middlewares globales + rutas + errorHandler
+├── app.js                        # Express + helmet + morgan + cors + rateLimit + rutas + errorHandler
 ├── config/
 │   ├── db.js                     # Pool pg y testConnection()
+│   ├── env.js                    # Validación fail-fast con Zod
 │   └── prisma.js                 # Instancia compartida PrismaClient (PrismaPg)
-├── middlewares/                  # ← SIEMPRE en plural
-│   ├── auth.js                   # Verifica JWT → req.user; rechaza si status !== ACTIVE
-│   ├── authorize.js              # RBAC: authorize(...roles)
-│   ├── validate.js               # Zod con try/catch → next(err)
-│   ├── rateLimiter.js            # global /api/, estricto /auth/login y /guests/
-│   └── errorHandler.js           # AppError · ZodError(422) · P2002(409) · P2025(404) · 500
-├── utils/
-│   ├── AppError.js               # new AppError(message, statusCode, code)
-│   ├── asyncHandler.js           # wrapper async para Express 4 compat (opcional en E5)
-│   ├── apiResponse.js            # success() · created() · noContent()
-│   └── folio.js                  # saldo = Σcargos − Σpagos(APPLIED)
-└── modules/
-    ├── administration/           # Módulo 1 — Auth, roles, usuarios, precios, reportes
-    ├── frontdesk/                # Módulo 2 — Recepción: clientes, reservas, pagos, folio
-    ├── housekeeping/             # Módulo 3 — Estados de limpieza y tareas HOUSEKEEPING
-    ├── maintenance/              # Módulo 4 — Tickets MAINTENANCE con checklist y fotos
-    ├── foodbeverage/             # Módulo 5 — Menú, stock, pedidos, cargo automático
-    └── guests/                   # Módulo 6 — Portal web: reservas PENDING y GUEST_REQUEST
+├── middleware/                   # (singular) auth, authorize, validate, rateLimiter, errorHandler
+├── routes/                       # 7 archivos: auth.routes.js + los 6 *.routes.js
+├── controllers/                  # 6 archivos: *.controller.js
+├── services/                     # 6 archivos: *.service.js (lógica de negocio)
+├── models/                       # 6 *.repository.js + 6 *.schema.js (acceso Prisma + Zod)
+└── utils/                        # AppError, asyncHandler, apiResponse, folio, pagination, roles
 ```
 
 **Convención interna por módulo (obligatoria):**
