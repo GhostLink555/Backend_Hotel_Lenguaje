@@ -7,6 +7,7 @@ const {
   buildPagination,
   buildPaginationMeta,
 } = require('../utils/pagination');
+const { CACHE_PREFIX, invalidateByPrefix } = require('../utils/cache');
 const repo = require('../models/frontdesk.repository');
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -261,6 +262,16 @@ exports.checkIn = async (id, requester) =>
     return updatedReservation;
   });
 
+const _checkInOrig = exports.checkIn;
+exports.checkIn = async (id, requester) => {
+  const resv = await _checkInOrig(id, requester);
+  await Promise.all([
+    invalidateByPrefix(CACHE_PREFIX.HOUSEKEEPING_ROOMS),
+    invalidateByPrefix(CACHE_PREFIX.REVENUE_DEPT),
+  ]);
+  return resv;
+};
+
 exports.addCharge = async (data, requester) =>
   prisma.$transaction(async (tx) => {
     await repo.lockReservationForUpdate(data.reservation_id, tx);
@@ -296,6 +307,13 @@ exports.addCharge = async (data, requester) =>
     );
     return { charge, folio };
   });
+
+const _addChargeOrig = exports.addCharge;
+exports.addCharge = async (data, requester) => {
+  const result = await _addChargeOrig(data, requester);
+  await invalidateByPrefix(CACHE_PREFIX.REVENUE_DEPT);
+  return result;
+};
 
 exports.addPayment = async (data, requester) =>
   prisma.$transaction(async (tx) => {
@@ -356,6 +374,13 @@ exports.addPayment = async (data, requester) =>
     return { payment, folio };
   });
 
+const _addPaymentOrig = exports.addPayment;
+exports.addPayment = async (data, requester) => {
+  const result = await _addPaymentOrig(data, requester);
+  await invalidateByPrefix(CACHE_PREFIX.REVENUE);
+  return result;
+};
+
 exports.refundPayment = async (paymentId) =>
   prisma.$transaction(async (tx) => {
     const existing = await repo.findPaymentById(paymentId, tx);
@@ -390,6 +415,13 @@ exports.refundPayment = async (paymentId) =>
     );
     return { payment, folio };
   });
+
+const _refundPaymentOrig = exports.refundPayment;
+exports.refundPayment = async (paymentId) => {
+  const result = await _refundPaymentOrig(paymentId);
+  await invalidateByPrefix(CACHE_PREFIX.REVENUE);
+  return result;
+};
 
 exports.getFolio = async (id) => {
   const reservation = await repo.getReservationFolioDetails(id);
@@ -481,3 +513,10 @@ exports.checkOut = async (id, requester) =>
 
     return updatedReservation;
   });
+
+const _checkOutOrig = exports.checkOut;
+exports.checkOut = async (id, requester) => {
+  const resv = await _checkOutOrig(id, requester);
+  await invalidateByPrefix(CACHE_PREFIX.HOUSEKEEPING_ROOMS);
+  return resv;
+};

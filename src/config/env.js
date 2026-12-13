@@ -18,6 +18,7 @@ const envSchema = z.object({
   CORS_ORIGIN: isProduction
     ? z.string().min(1, 'CORS_ORIGIN es obligatorio en producción')
     : z.string().min(1).default('http://localhost:5173'),
+  REDIS_URL: z.string().trim().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);

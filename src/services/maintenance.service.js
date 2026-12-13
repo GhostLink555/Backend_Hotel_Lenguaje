@@ -4,6 +4,7 @@ const {
   buildPagination,
   buildPaginationMeta,
 } = require('../utils/pagination');
+const { CACHE_PREFIX, invalidateByPrefix } = require('../utils/cache');
 const repo = require('../models/maintenance.repository');
 
 const ALLOWED_TRANSITIONS = {
@@ -65,6 +66,13 @@ exports.createTask = async (data, requester) =>
     );
   });
 
+const _createTaskOrig = exports.createTask;
+exports.createTask = async (data, requester) => {
+  const task = await _createTaskOrig(data, requester);
+  await invalidateByPrefix(CACHE_PREFIX.HOUSEKEEPING_ROOMS);
+  return task;
+};
+
 exports.updateTaskStatus = async (id, { status, checklist, assigned_staff_id }) =>
   prisma.$transaction(async (tx) => {
     const task = await repo.findTaskById(id, tx);
@@ -121,4 +129,13 @@ exports.updateTaskStatus = async (id, { status, checklist, assigned_staff_id }) 
 
     return updatedTask;
   });
+
+const _updateTaskStatusOrig = exports.updateTaskStatus;
+exports.updateTaskStatus = async (id, payload) => {
+  const updatedTask = await _updateTaskStatusOrig(id, payload);
+  if (payload.status === 'CLOSED') {
+    await invalidateByPrefix(CACHE_PREFIX.HOUSEKEEPING_ROOMS);
+  }
+  return updatedTask;
+};
 

@@ -11,6 +11,11 @@ const app = require('../src/app');
 const validate = require('../src/middleware/validate');
 const errorHandler = require('../src/middleware/errorHandler');
 const { calcularSaldo } = require('../src/utils/folio');
+const {
+  CACHE_TTL,
+  withCache,
+  invalidateByPrefix,
+} = require('../src/utils/cache');
 const ROLES = require('../src/utils/roles');
 
 const signToken = (payload) =>
@@ -261,6 +266,62 @@ describe('Hardening — Seguridad, Precisión y Concurrencia', () => {
     assert.equal(okHealth.status, 200);
     assert.equal(okHealth.body.status, 'ok');
     assert.equal('roomsCount' in okHealth.body, false);
+  });
+
+  it('7. Caché Redis (cache.js): respeta TTL 120s/60s, devuelve MISS -> HIT, invalida por prefijo y opera fail-open', async () => {
+    assert.equal(CACHE_TTL.LONG, 120);
+    assert.equal(CACHE_TTL.SHORT, 60);
+
+    const store = new Map();
+    const ttls = new Map();
+    const fakeRedis = {
+      get: async (k) => (store.has(k) ? store.get(k) : null),
+      set: async (k, v, _ex, ttl) => {
+        store.set(k, v);
+        ttls.set(k, ttl);
+      },
+      del: async (...keys) => {
+        let n = 0;
+        for (const k of keys) if (store.delete(k)) n++;
+        return n;
+      },
+      scan: async (_cursor, _match, pattern) => {
+        const prefix = pattern.replace(/\*$/, '');
+        const matched = [...store.keys()].filter((k) => k.startsWith(prefix));
+        return ['0', matched];
+      },
+    };
+
+    let dbCalls = 0;
+    const fetcher = async () => {
+      dbCalls++;
+      return [{ id: 1, name: 'Club Sandwich' }];
+    };
+
+    const first = await withCache('hotel:food:menu:all:all', CACHE_TTL.SHORT, fetcher, fakeRedis);
+    assert.equal(first.cacheStatus, 'MISS');
+    assert.equal(dbCalls, 1);
+    assert.equal(ttls.get('hotel:food:menu:all:all'), 60);
+
+    const second = await withCache('hotel:food:menu:all:all', CACHE_TTL.SHORT, fetcher, fakeRedis);
+    assert.equal(second.cacheStatus, 'HIT');
+    assert.equal(dbCalls, 1);
+
+    const removed = await invalidateByPrefix('hotel:food:menu:', fakeRedis);
+    assert.equal(removed, 1);
+
+    const third = await withCache('hotel:food:menu:all:all', CACHE_TTL.SHORT, fetcher, fakeRedis);
+    assert.equal(third.cacheStatus, 'MISS');
+    assert.equal(dbCalls, 2);
+
+    // Fail-open: si Redis falla, responde directo con fetcher() sin lanzar error
+    const brokenRedis = {
+      get: async () => { throw new Error('ECONNREFUSED'); },
+      set: async () => { throw new Error('ECONNREFUSED'); },
+    };
+    const fallback = await withCache('hotel:roles:all', CACHE_TTL.LONG, fetcher, brokenRedis);
+    assert.equal(fallback.cacheStatus, 'MISS');
+    assert.equal(dbCalls, 3);
   });
 });
 

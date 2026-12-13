@@ -32,8 +32,10 @@ exports.deleteUser = asyncHandler(async (req, res) => {
 });
 
 exports.listRoles = asyncHandler(async (_req, res) => {
-  const roles = await service.listRoles();
-  return success(res, roles);
+  const { data, cacheStatus, ttlRemaining } = await service.listRoles();
+  res.set('X-Cache', cacheStatus);
+  res.set('X-Cache-TTL', String(ttlRemaining));
+  return success(res, data);
 });
 
 exports.updateRoomPrice = asyncHandler(async (req, res) => {
@@ -45,11 +47,18 @@ exports.updateRoomPrice = asyncHandler(async (req, res) => {
 });
 
 exports.getRevenue = asyncHandler(async (req, res) => {
-  const report = await service.getRevenue(req.validated.query);
-  return success(res, report);
+  const { data, cacheStatus, ttlRemaining } = await service.getRevenue(
+    req.validated.query
+  );
+  res.set('X-Cache', cacheStatus);
+  res.set('X-Cache-TTL', String(ttlRemaining));
+  return success(res, data);
 });
 
 exports.getRevenueByDepartment = asyncHandler(async (req, res) => {
-  const report = await service.getRevenueByDepartment(req.validated.query);
-  return success(res, report);
+  const { data, cacheStatus, ttlRemaining } =
+    await service.getRevenueByDepartment(req.validated.query);
+  res.set('X-Cache', cacheStatus);
+  res.set('X-Cache-TTL', String(ttlRemaining));
+  return success(res, data);
 });

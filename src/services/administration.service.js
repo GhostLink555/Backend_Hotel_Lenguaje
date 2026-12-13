@@ -7,6 +7,12 @@ const {
   buildPagination,
   buildPaginationMeta,
 } = require('../utils/pagination');
+const {
+  CACHE_TTL,
+  CACHE_PREFIX,
+  withCache,
+  invalidateByPrefix,
+} = require('../utils/cache');
 const repo = require('../models/administration.repository');
 
 const BCRYPT_ROUNDS = 12;
@@ -175,7 +181,8 @@ exports.deleteUser = async (id, requester) => {
   return repo.updateUser(id, { status: 'INACTIVE' });
 };
 
-exports.listRoles = () => repo.listRoles();
+exports.listRoles = () =>
+  withCache(CACHE_PREFIX.ROLES, CACHE_TTL.LONG, () => repo.listRoles());
 
 exports.updateRoomPrice = async (id, base_price) => {
   const room = await repo.findRoomById(id);
@@ -184,32 +191,39 @@ exports.updateRoomPrice = async (id, base_price) => {
   }
 
   const updated = await repo.updateRoomPrice(id, base_price);
+  await invalidateByPrefix(CACHE_PREFIX.HOUSEKEEPING_ROOMS);
   return { ...updated, base_price: Number(updated.base_price) };
 };
 
 exports.getRevenue = async (query) => {
   const { from, to } = buildDateRange(query);
-  const result = await repo.sumAppliedPayments(from, to);
+  const key = `${CACHE_PREFIX.REVENUE}${from.toISOString().slice(0, 10)}:${to.toISOString().slice(0, 10)}`;
 
-  return {
-    from: from.toISOString(),
-    to: to.toISOString(),
-    total: Number(result._sum.amount ?? 0),
-    transactions: result._count._all,
-  };
+  return withCache(key, CACHE_TTL.LONG, async () => {
+    const result = await repo.sumAppliedPayments(from, to);
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      total: Number(result._sum.amount ?? 0),
+      transactions: result._count._all,
+    };
+  });
 };
 
 exports.getRevenueByDepartment = async (query) => {
   const { from, to } = buildDateRange(query);
-  const rows = await repo.chargesByDepartment(from, to);
+  const key = `${CACHE_PREFIX.REVENUE_DEPT}${from.toISOString().slice(0, 10)}:${to.toISOString().slice(0, 10)}`;
 
-  return {
-    from: from.toISOString(),
-    to: to.toISOString(),
-    departments: rows.map((row) => ({
-      department: row.module_origin,
-      total: Number(row._sum.amount ?? 0),
-      transactions: row._count._all,
-    })),
-  };
+  return withCache(key, CACHE_TTL.LONG, async () => {
+    const rows = await repo.chargesByDepartment(from, to);
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      departments: rows.map((row) => ({
+        department: row.module_origin,
+        total: Number(row._sum.amount ?? 0),
+        transactions: row._count._all,
+      })),
+    };
+  });
 };

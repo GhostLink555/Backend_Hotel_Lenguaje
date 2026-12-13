@@ -3,8 +3,12 @@ const { success, created } = require('../utils/apiResponse');
 const service = require('../services/foodbeverage.service');
 
 exports.listMenu = asyncHandler(async (req, res) => {
-  const items = await service.listMenu(req.validated.query);
-  return success(res, items);
+  const { data, cacheStatus, ttlRemaining } = await service.listMenu(
+    req.validated.query
+  );
+  res.set('X-Cache', cacheStatus);
+  res.set('X-Cache-TTL', String(ttlRemaining));
+  return success(res, data);
 });
 
 exports.createMenuItem = asyncHandler(async (req, res) => {

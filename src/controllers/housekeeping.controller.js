@@ -3,8 +3,12 @@ const { success, created } = require('../utils/apiResponse');
 const service = require('../services/housekeeping.service');
 
 exports.listRooms = asyncHandler(async (req, res) => {
-  const rooms = await service.listRooms(req.validated.query);
-  return success(res, rooms);
+  const { data, cacheStatus, ttlRemaining } = await service.listRooms(
+    req.validated.query
+  );
+  res.set('X-Cache', cacheStatus);
+  res.set('X-Cache-TTL', String(ttlRemaining));
+  return success(res, data);
 });
 
 exports.updateRoomStatus = asyncHandler(async (req, res) => {

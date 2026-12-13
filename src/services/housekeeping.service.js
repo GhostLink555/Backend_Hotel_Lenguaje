@@ -5,6 +5,12 @@ const {
   buildPagination,
   buildPaginationMeta,
 } = require('../utils/pagination');
+const {
+  CACHE_TTL,
+  CACHE_PREFIX,
+  withCache,
+  invalidateByPrefix,
+} = require('../utils/cache');
 const repo = require('../models/housekeeping.repository');
 
 const ROOM_TRANSITIONS = {
@@ -31,9 +37,15 @@ const TASK_TRANSITIONS = {
   },
 };
 
-exports.listRooms = async (filters) => {
-  const rooms = await repo.listRooms(filters);
-  return rooms.map((r) => ({ ...r, base_price: Number(r.base_price) }));
+exports.listRooms = async (filters = {}) => {
+  const st = filters.housekeeping_status || 'all';
+  const fl = filters.floor !== undefined ? String(filters.floor) : 'all';
+  const key = `${CACHE_PREFIX.HOUSEKEEPING_ROOMS}${st}:${fl}`;
+
+  return withCache(key, CACHE_TTL.SHORT, async () => {
+    const rooms = await repo.listRooms(filters);
+    return rooms.map((r) => ({ ...r, base_price: Number(r.base_price) }));
+  });
 };
 
 exports.updateRoomStatus = async (id, targetStatus, requester) => {
@@ -60,6 +72,7 @@ exports.updateRoomStatus = async (id, targetStatus, requester) => {
   }
 
   const updated = await repo.updateRoomHousekeepingStatus(id, targetStatus);
+  await invalidateByPrefix(CACHE_PREFIX.HOUSEKEEPING_ROOMS);
   return { ...updated, base_price: Number(updated.base_price) };
 };
 
@@ -139,4 +152,11 @@ exports.updateTaskStatus = async (id, { status, checklist }, requester) =>
 
     return updatedTask;
   });
+
+const _updateTaskStatusOrig = exports.updateTaskStatus;
+exports.updateTaskStatus = async (id, payload, requester) => {
+  const updatedTask = await _updateTaskStatusOrig(id, payload, requester);
+  await invalidateByPrefix(CACHE_PREFIX.HOUSEKEEPING_ROOMS);
+  return updatedTask;
+};
 

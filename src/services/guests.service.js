@@ -10,6 +10,7 @@ const {
   buildPagination,
   buildPaginationMeta,
 } = require('../utils/pagination');
+const { CACHE_PREFIX, delCache } = require('../utils/cache');
 const repo = require('../models/guests.repository');
 
 const BCRYPT_ROUNDS = 12;
@@ -86,6 +87,7 @@ exports.register = async (data) => {
     return { user: createdUser, client: createdClient };
   });
 
+  await delCache(CACHE_PREFIX.ROLES);
   const token = signGuestToken(user, client);
   return { token, guest: client };
 };

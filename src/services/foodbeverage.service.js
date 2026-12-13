@@ -5,6 +5,12 @@ const {
   buildPagination,
   buildPaginationMeta,
 } = require('../utils/pagination');
+const {
+  CACHE_TTL,
+  CACHE_PREFIX,
+  withCache,
+  invalidateByPrefix,
+} = require('../utils/cache');
 const repo = require('../models/foodbeverage.repository');
 
 const ALLOWED_TRANSITIONS = {
@@ -18,13 +24,20 @@ const formatMenuItem = (item) => ({
   price: Number(item.price),
 });
 
-exports.listMenu = async (filters) => {
-  const items = await repo.listMenuItems(filters);
-  return items.map(formatMenuItem);
+exports.listMenu = async (filters = {}) => {
+  const cat = (filters.category || 'all').toLowerCase();
+  const avail = filters.available || 'all';
+  const key = `${CACHE_PREFIX.MENU}${cat}:${avail}`;
+
+  return withCache(key, CACHE_TTL.SHORT, async () => {
+    const items = await repo.listMenuItems(filters);
+    return items.map(formatMenuItem);
+  });
 };
 
 exports.createMenuItem = async (data) => {
   const created = await repo.createMenuItem(data);
+  await invalidateByPrefix(CACHE_PREFIX.MENU);
   return formatMenuItem(created);
 };
 
@@ -38,6 +51,7 @@ exports.updateMenuItem = async (id, data) => {
     );
   }
   const updated = await repo.updateMenuItem(id, data);
+  await invalidateByPrefix(CACHE_PREFIX.MENU);
   return formatMenuItem(updated);
 };
 
@@ -108,7 +122,7 @@ exports.createOrder = async ({ reservation_id, items }, requester) =>
       });
     }
 
-    return repo.createOrder(
+    const createdOrder = await repo.createOrder(
       {
         room_id: reservation.room_id,
         waiter_id: requester.id,
@@ -118,7 +132,15 @@ exports.createOrder = async ({ reservation_id, items }, requester) =>
       orderItems,
       tx
     );
+    return createdOrder;
   });
+
+const _createOrderOrig = exports.createOrder;
+exports.createOrder = async (payload, requester) => {
+  const order = await _createOrderOrig(payload, requester);
+  await invalidateByPrefix(CACHE_PREFIX.MENU);
+  return order;
+};
 
 exports.updateOrderStatus = async (id, targetStatus, requester) =>
   prisma.$transaction(async (tx) => {
@@ -173,3 +195,15 @@ exports.updateOrderStatus = async (id, targetStatus, requester) =>
 
     return updatedOrder;
   });
+
+const _updateOrderStatusOrig = exports.updateOrderStatus;
+exports.updateOrderStatus = async (id, targetStatus, requester) => {
+  const updatedOrder = await _updateOrderStatusOrig(id, targetStatus, requester);
+  if (targetStatus === 'CANCELLED') {
+    await invalidateByPrefix(CACHE_PREFIX.MENU);
+  }
+  if (targetStatus === 'DELIVERED') {
+    await invalidateByPrefix(CACHE_PREFIX.REVENUE_DEPT);
+  }
+  return updatedOrder;
+};
